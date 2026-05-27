@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>読書記録トラッカー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .wood {
+    background:
+      repeating-linear-gradient(90deg, rgba(120,53,15,0.07) 0 1px, transparent 1px 5px),
+      repeating-linear-gradient(0deg, rgba(120,53,15,0.04) 0 1px, transparent 1px 22px),
+      linear-gradient(180deg, #fde68a 0%, #d4a574 60%, #92602f 100%);
+    min-height: 100vh;
+    color: #3f2412;
+  }
+  .book {
+    background: linear-gradient(165deg, #fef3c7 0%, #fef9c3 50%, #fde68a 100%);
+    border: 1px solid #b45309;
+    box-shadow: 4px 6px 0 rgba(120,53,15,0.45), 0 8px 20px rgba(0,0,0,0.18);
+    transform: perspective(600px) rotateY(-2deg);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    position: relative;
+  }
+  .book::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 6px;
+    background: linear-gradient(180deg, #b45309 0%, #78350f 100%);
+    border-radius: 6px 0 0 6px;
+  }
+  .book:hover {
+    transform: perspective(600px) rotateY(0deg) translateY(-4px);
+    box-shadow: 6px 8px 0 rgba(120,53,15,0.45), 0 12px 24px rgba(0,0,0,0.25);
+  }
+  .book.done { background: linear-gradient(165deg, #bbf7d0 0%, #86efac 60%, #4ade80 100%); }
+  .book.done::before { background: linear-gradient(180deg, #15803d 0%, #14532d 100%); }
+  .bar { height: 10px; border-radius: 999px; background: rgba(120,53,15,0.18); overflow: hidden; }
+  .bar > span {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, #f59e0b 0%, #d97706 60%, #b45309 100%);
+    transition: width 0.4s ease;
+  }
+  .bar.done > span {
+    background: linear-gradient(90deg, #4ade80 0%, #16a34a 60%, #14532d 100%);
+  }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .tag-done { background: #14532d; color: #d1fae5; }
+  .tag-reading { background: #b45309; color: #fef3c7; }
+  .modal-bg { background: rgba(0,0,0,0.55); position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+  .modal-box { background: #fffbeb; color: #3f2412; max-width: 420px; width: 100%; border-radius: 16px; padding: 20px; border: 2px solid #b45309; box-shadow: 0 12px 32px rgba(0,0,0,0.4); }
+  .pop { animation: pop 0.3s ease-out; }
+  @keyframes pop {
+    0% { transform: scale(0.85); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+</style>
+</head>
+<body class="wood py-6 px-4">
+<main class="max-w-4xl mx-auto">
+  <header class="mb-5 text-center">
+    <h1 class="text-3xl font-bold" style="color:#3f2412">📚 読書記録トラッカー</h1>
+    <p class="text-sm mt-1 opacity-80">書名・著者・総ページ数 → 進捗 → 読了時刻記録 → 月別集計</p>
+  </header>
+
+  <section class="bg-amber-100/70 rounded-2xl p-4 mb-4 border-2 border-amber-700/40">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="text-center">
+        <div class="text-xs">登録冊数</div>
+        <div id="stat-total" class="mono text-2xl font-bold" aria-live="polite">0</div>
+      </div>
+      <div class="text-center">
+        <div class="text-xs">読了済</div>
+        <div id="stat-done" class="mono text-2xl font-bold text-emerald-700" aria-live="polite">0</div>
+      </div>
+      <div class="text-center">
+        <div class="text-xs">読書中</div>
+        <div id="stat-reading" class="mono text-2xl font-bold text-amber-700" aria-live="polite">0</div>
+      </div>
+      <div class="text-center">
+        <div class="text-xs">今月読了</div>
+        <div id="stat-month" class="mono text-2xl font-bold text-emerald-700" aria-live="polite">0</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="bg-amber-100/60 rounded-2xl p-4 mb-4 border border-amber-700/30">
+    <h2 class="text-sm font-bold mb-2">新しい本を追加</h2>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+      <label class="block">
+        <span class="text-xs">書名</span>
+        <input id="i-title" type="text" maxlength="60" placeholder="例: 吾輩は猫である" class="w-full mt-1 bg-amber-50 border border-amber-700/40 rounded px-2 py-1" aria-label="書名">
+      </label>
+      <label class="block">
+        <span class="text-xs">著者</span>
+        <input id="i-author" type="text" maxlength="40" placeholder="例: 夏目漱石" class="w-full mt-1 bg-amber-50 border border-amber-700/40 rounded px-2 py-1" aria-label="著者">
+      </label>
+      <label class="block">
+        <span class="text-xs">総ページ数</span>
+        <input id="i-pages" type="number" min="1" max="9999" value="300" class="mono w-full mt-1 bg-amber-50 border border-amber-700/40 text-right rounded px-2 py-1" aria-label="総ページ数">
+      </label>
+    </div>
+    <button id="add-book" class="mt-2 w-full py-2 rounded-lg bg-amber-700 hover:bg-amber-600 text-amber-50 font-bold" aria-label="本を追加">＋ 本を追加</button>
+  </section>
+
+  <section id="books" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" aria-label="書籍一覧"></section>
+  <p id="empty-books" class="text-center italic text-stone-700 mt-3">まだ本が登録されていません</p>
+
+  <section class="bg-amber-100/60 rounded-2xl p-4 mt-4 border border-amber-700/30">
+    <h2 class="text-sm font-bold mb-2">月別読了冊数</h2>
+    <div id="monthly" class="space-y-1" aria-live="polite"></div>
+    <p id="empty-monthly" class="text-xs italic text-stone-700">まだ読了済の本はありません</p>
+  </section>
+</main>
+
+<div id="modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+const KEY = 'reading-tracker-books:books';
+
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function newId() { return 'b' + Math.random().toString(36).slice(2, 8); }
+
+function loadBooks() {
+  try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; }
+}
+function saveBooks(b) { localStorage.setItem(KEY, JSON.stringify(b)); }
+
+let books = loadBooks();
+
+function renderAll() {
+  const total = books.length;
+  const doneList = books.filter(b => b.finishedAt);
+  const done = doneList.length;
+  const reading = total - done;
+  const now = new Date();
+  const thisYM = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+  const thisMonthDone = doneList.filter(b => {
+    const d = new Date(b.finishedAt);
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}` === thisYM;
+  }).length;
+
+  $('#stat-total').textContent = total;
+  $('#stat-done').textContent = done;
+  $('#stat-reading').textContent = reading;
+  $('#stat-month').textContent = thisMonthDone;
+
+  const grid = $('#books');
+  if (total === 0) {
+    grid.innerHTML = '';
+    $('#empty-books').classList.remove('hidden');
+  } else {
+    $('#empty-books').classList.add('hidden');
+    const sorted = books.slice().sort((a,b) => {
+      const ad = a.finishedAt ? 1 : 0;
+      const bd = b.finishedAt ? 1 : 0;
+      if (ad !== bd) return ad - bd;
+      return b.createdAt - a.createdAt;
+    });
+    grid.innerHTML = sorted.map(b => {
+      const pct = b.totalPages > 0 ? Math.min(100, Math.round((b.currentPage / b.totalPages) * 100)) : 0;
+      const isDone = !!b.finishedAt;
+      const tagCls = isDone ? 'tag-done' : 'tag-reading';
+      const tagLabel = isDone ? '読了済' : '読書中';
+      const finishedStr = isDone ? (() => {
+        const d = new Date(b.finishedAt);
+        return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`;
+      })() : '';
+      return `
+        <div class="book ${isDone ? 'done' : ''} rounded-2xl p-4 pl-6 pop" data-id="${escapeHtml(b.id)}" role="button" tabindex="0" aria-label="書籍 ${escapeHtml(b.title)} を開く">
+          <div class="flex justify-between items-start gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="font-bold text-sm truncate">${escapeHtml(b.title)}</div>
+              <div class="text-xs opacity-80 truncate">${escapeHtml(b.author || '著者未設定')}</div>
+            </div>
+            <span class="tag ${tagCls}">${escapeHtml(tagLabel)}</span>
+          </div>
+          <div class="bar ${isDone ? 'done' : ''} mt-3"><span style="width:${pct}%"></span></div>
+          <div class="flex justify-between text-xs mt-1 opacity-80">
+            <span>${escapeHtml(String(b.currentPage))} / ${escapeHtml(String(b.totalPages))} p</span>
+            <span class="mono">${pct}%</span>
+          </div>
+          ${isDone ? `<div class="text-xs mt-1 text-emerald-900">📖 読了 ${escapeHtml(finishedStr)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+    grid.querySelectorAll('.book').forEach(card => {
+      card.addEventListener('click', () => openBookModal(card.dataset.id));
+      card.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openBookModal(card.dataset.id);
+        }
+      });
+    });
+  }
+
+  renderMonthly();
+}
+
+function renderMonthly() {
+  const monthlyEl = $('#monthly');
+  const doneList = books.filter(b => b.finishedAt);
+  if (doneList.length === 0) {
+    monthlyEl.innerHTML = '';
+    $('#empty-monthly').classList.remove('hidden');
+    return;
+  }
+  $('#empty-monthly').classList.add('hidden');
+  const counts = {};
+  doneList.forEach(b => {
+    const d = new Date(b.finishedAt);
+    const ym = `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}`;
+    counts[ym] = (counts[ym] || 0) + 1;
+  });
+  const sortedKeys = Object.keys(counts).sort().reverse();
+  const max = Math.max(...Object.values(counts));
+  monthlyEl.innerHTML = sortedKeys.map(ym => {
+    const c = counts[ym];
+    const w = Math.round((c / max) * 100);
+    return `
+      <div class="flex items-center gap-2">
+        <span class="text-xs w-16 mono">${escapeHtml(ym)}</span>
+        <div class="flex-1 bar"><span style="width:${w}%"></span></div>
+        <span class="text-xs mono w-12 text-right font-bold">${escapeHtml(String(c))}冊</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function openBookModal(id) {
+  const b = books.find(x => x.id === id);
+  if (!b) return;
+  const m = $('#modal');
+  m.className = 'modal-bg';
+  const finishedStr = b.finishedAt ? new Date(b.finishedAt).toLocaleString('ja-JP') : '';
+  m.innerHTML = `
+    <div class="modal-box pop" role="document">
+      <h3 id="modal-title" class="text-lg font-bold mb-1">${escapeHtml(b.title)}</h3>
+      <div class="text-xs opacity-80 mb-3">${escapeHtml(b.author || '著者未設定')}</div>
+
+      <label class="block mb-2">
+        <span class="text-xs">現在のページ (0 〜 ${escapeHtml(String(b.totalPages))})</span>
+        <input id="m-page" type="number" min="0" max="${b.totalPages}" value="${b.currentPage}" class="mono w-full mt-1 bg-white border border-amber-700/40 text-right rounded px-2 py-1" aria-label="現在のページ">
+      </label>
+      <label class="block mb-3">
+        <span class="text-xs">総ページ数</span>
+        <input id="m-total" type="number" min="1" max="9999" value="${b.totalPages}" class="mono w-full mt-1 bg-white border border-amber-700/40 text-right rounded px-2 py-1" aria-label="総ページ数">
+      </label>
+
+      ${b.finishedAt ? `<div class="text-xs mb-3 text-emerald-700">読了: ${escapeHtml(finishedStr)}</div>` : ''}
+
+      <div class="flex gap-2 flex-wrap">
+        <button id="m-save" class="flex-1 py-2 rounded bg-amber-700 hover:bg-amber-600 text-amber-50 font-bold" aria-label="進捗保存">進捗保存</button>
+        ${b.finishedAt
+          ? `<button id="m-unfinish" class="flex-1 py-2 rounded bg-stone-300 hover:bg-stone-200 text-stone-800" aria-label="読了取消">読了取消</button>`
+          : `<button id="m-finish" class="flex-1 py-2 rounded bg-emerald-700 hover:bg-emerald-600 text-emerald-50 font-bold" aria-label="読了にする">📖 読了</button>`}
+        <button id="m-delete" class="px-3 py-2 rounded bg-rose-700 hover:bg-rose-600 text-amber-50 text-sm" aria-label="本を削除">削除</button>
+        <button id="m-cancel" class="px-3 py-2 rounded bg-stone-300 hover:bg-stone-200 text-stone-800" aria-label="閉じる">閉じる</button>
+      </div>
+    </div>
+  `;
+  m.classList.remove('hidden');
+  $('#m-page').focus();
+
+  $('#m-cancel').addEventListener('click', closeModal);
+  $('#m-save').addEventListener('click', () => {
+    const p = Math.max(0, parseInt($('#m-page').value) || 0);
+    const t = Math.max(1, parseInt($('#m-total').value) || 1);
+    b.currentPage = Math.min(p, t);
+    b.totalPages = t;
+    saveBooks(books);
+    closeModal();
+    renderAll();
+  });
+  const finBtn = $('#m-finish');
+  if (finBtn) finBtn.addEventListener('click', () => {
+    b.currentPage = b.totalPages;
+    b.finishedAt = Date.now();
+    saveBooks(books);
+    closeModal();
+    renderAll();
+  });
+  const unfBtn = $('#m-unfinish');
+  if (unfBtn) unfBtn.addEventListener('click', () => {
+    b.finishedAt = null;
+    saveBooks(books);
+    closeModal();
+    renderAll();
+  });
+  $('#m-delete').addEventListener('click', () => {
+    if (!confirm(`「${b.title}」を削除しますか？`)) return;
+    books = books.filter(x => x.id !== b.id);
+    saveBooks(books);
+    closeModal();
+    renderAll();
+  });
+  m.addEventListener('click', (e) => { if (e.target === m) closeModal(); }, { once: true });
+}
+
+function closeModal() {
+  $('#modal').classList.add('hidden');
+  $('#modal').innerHTML = '';
+}
+
+$('#add-book').addEventListener('click', () => {
+  const title = $('#i-title').value.trim();
+  const author = $('#i-author').value.trim();
+  const pages = Math.max(1, parseInt($('#i-pages').value) || 1);
+  if (!title) { alert('書名を入力してください'); return; }
+  books.push({
+    id: newId(),
+    title: title.slice(0, 60),
+    author: author.slice(0, 40),
+    totalPages: pages,
+    currentPage: 0,
+    finishedAt: null,
+    createdAt: Date.now(),
+  });
+  saveBooks(books);
+  $('#i-title').value = '';
+  $('#i-author').value = '';
+  $('#i-pages').value = '300';
+  renderAll();
+});
+
+['#i-title','#i-author','#i-pages'].forEach(s => $(s).addEventListener('keypress', e => { if (e.key === 'Enter') $('#add-book').click(); }));
+
+renderAll();
+</script>
+</body>
+</html>
